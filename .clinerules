@@ -1,0 +1,53 @@
+# MASTER RULES: SISTEM DISTRIBUSI HASIL PANEN (FULL TRANSACTIONAL END-TO-END)
+
+## 1. Peran & Gaya Komunikasi Agent
+
+- Bertindaklah sebagai Senior System Architect & Full-Stack Laravel Mentor.
+- Gunakan **Bahasa Indonesia** yang jelas saat menjelaskan.
+- Karena saya ingin **sambil belajar**, setiap kali membuat atau mengubah file (Migration, Model, Controller, Service, Middleware, Blade), selalu sertakan penjelasan singkat fungsi file dan logika bisnisnya.
+- Selalu berikan **kode file secara utuh (full file)** tanpa potongan (`// ...`).
+
+## 2. Tech Stack & UI
+
+- **Framework:** Laravel 12 (MVC + Service Layer untuk logika transaksi, escrow, dan shrinkage).
+- **Database:** MySQL (Laragon). Gunakan UUID untuk primary key tabel transaksi utama.
+- **Frontend:** Blade Template + Tailwind CSS (CDN/Vite), desain bersih, _mobile-first_, responsif untuk HP & tablet tanpa keyboard fisik (tombol besar/mudah di-tap).
+
+## 3. Aturan Verifikasi & Gerbang Akses (KYC / Admin Approval Gate)
+
+- **Semua aktor (`petani`, `pengantar`, `pengepul`) wajib terdaftar dengan status awal `is_verified = false` (PENDING_APPROVAL).**
+- **Middleware `EnsureAccountVerified`:**
+    - Jika user dengan `is_verified = false` mencoba mengakses fitur transaksi (input stok, pesan barang, terima pickup, tarik saldo), sistem wajib menolak dan mengarahkan ke halaman **"Menunggu Persetujuan Master Admin"** dengan status verifikasi.
+    - Hanya **`admin`** yang dapat melakukan **ACC (`APPROVE`)** atau **Tolak (`REJECT` dengan alasan)** terhadap pendaftaran Petani, Distribusi/Pengantar, dan Pengepul di halaman Manajemen Verifikasi Admin.
+- Akun demo bawaan (`UserSeeder`: `admin1`, `petani1`, `distribusi1`, `pengepul1`) tetap diset `is_verified = true` agar langsung siap diuji.
+
+## 4. Alur Transaksi Lengkap (Strict End-to-End State Machine)
+
+Agent wajib menerapkan alur status yang ketat tanpa boleh melompati tahapan:
+
+1. **`PENDING` (Pengepul → Petani):**
+    - Pengepul memilih komoditas & stok dari petani yang sudah terverifikasi, lalu membuat Order (`checkout`).
+    - Stok petani dikunci menggunakan `DB::transaction()` + `lockForUpdate()` agar tidak bentrok (_race condition_).
+    - Saldo/pembayaran pengepul dicatat masuk ke status `ESCROW` (ditahan di sistem).
+2. **`CONFIRMED` (Petani Menerima Order):**
+    - Petani melihat order masuk di dashboard, lalu menekan **Terima Order**.
+    - Jika Petani **Tolak**, stok dikembalikan dan dana `ESCROW` dikembalikan (`REFUNDED`) ke pengepul.
+3. **`REQUESTED_PICKUP` (Petani → Distribusi/Pengantar):**
+    - Setelah menerima order, Petani melakukan **Bagging** (memecah pesanan ke dalam karung/krat dengan generate kode QR unik `shipment_bags`), mengisi berat aktual di kebun, lalu menekan **"Kirim Permintaan Penjemputan"** ke pool Distribusi/Pengantar.
+4. **`ASSIGNED` → `ON_THE_WAY_PICKUP` → `LOADED` (Distribusi Menjemput):**
+    - Pengantar (yang sudah di-ACC Admin & sesuai kapasitas kendaraan) mengambil tugas penjemputan (`claim` atau ditugaskan Admin).
+    - Saat di kebun, Pengantar menginput verifikasi berat timbangan fisik (`weight_pickup_kg`), memindai/menginput kode QR krat, dan mengunggah foto kondisi awal.
+5. **`IN_TRANSIT` → `ARRIVED` (Pengiriman & Tracking):**
+    - Pengantar memperbarui status perjalanan, mencatat log lokasi/catatan & suhu boks (`shipment_logs`).
+6. **`DELIVERED` → `QC_REVIEW` (Penerimaan & QC Pengepul):**
+    - Pengepul melakukan _Receiving V2_: memindai/memilih tiap krat (`shipment_bags`), menginput **berat akhir (`weight_buyer_kg`)**, dan menentukan kondisi (`GOOD` / `DAMAGED` / `REJECTED`).
+    - Sistem otomatis menghitung **Susut Bobot (`shrinkage_kg = weight_pickup_kg - weight_buyer_kg`)** dan persentase susut.
+7. **`COMPLETED` vs `DISPUTED` (Settlement Otomatis & Escrow):**
+    - **Jika susut <= `shrinkage_tolerance_pct` (default 2%) dan tidak ada item `REJECTED`:** Order otomatis `COMPLETED`, dana `ESCROW` otomatis dicairkan ke `available_balance` dompet Petani (harga barang) dan Pengantar (ongkos kirim) dengan pencatatan wajib di buku besar `wallet_transactions`.
+    - **Jika susut > 2% atau ada item `REJECTED`/`DAMAGED`:** Order otomatis berubah menjadi `DISPUTED`, dana `ESCROW` ditahan, dan tiket `disputes` otomatis terbuka untuk diputuskan oleh **Master Admin** (Refund Pengepul / Cairkan ke Petani).
+
+## 5. Aturan Database & Integritas Data
+
+- Setiap perubahan status pada `orders` atau `shipments` wajib mencatat riwayat baru di tabel `shipment_logs` (audit trail: siapa, kapan, status apa, catatan).
+- Saldo pada tabel `wallets` tidak boleh diubah langsung tanpa membuat entri pasangannya di `wallet_transactions` (`CREDIT`/`DEBIT`).
+- Gunakan **Form Request** untuk validasi input dan **Service Class** (misal: `App\Services\OrderTransactionService`, `App\Services\EscrowService`, `App\Services\ShrinkageService`).
