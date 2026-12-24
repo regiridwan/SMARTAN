@@ -14,8 +14,16 @@ class Order extends Model
 
     protected $fillable = [
         'buyer_id',
+        'store_name',
+        'region_id',
+        'delivery_address',
+        'buyer_phone',
+        'buyer_email',
         'total_amount',
         'escrow_amount',
+        'shipping_cost',
+        'shipping_courier',
+        'shipping_service',
         'status',
         'shipping_address',
         'notes',
@@ -26,14 +34,19 @@ class Order extends Model
         return $this->belongsTo(User::class, 'buyer_id');
     }
 
+    public function region()
+    {
+        return $this->belongsTo(Region::class, 'region_id');
+    }
+
     public function items()
     {
         return $this->hasMany(OrderItem::class, 'order_id');
     }
 
-    public function shipments()
+    public function shipment()
     {
-        return $this->hasMany(Shipment::class, 'order_id');
+        return $this->hasOne(Shipment::class, 'order_id');
     }
 
     public function payment()

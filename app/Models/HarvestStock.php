@@ -19,12 +19,22 @@ class HarvestStock extends Model
         'total_qty_kg',
         'available_qty_kg',
         'harvest_date',
+        'planting_date',
         'status',
+        'approval_status',
+        'admin_notes',
+        'approved_by',
+        'approved_at',
     ];
 
     public function farmer()
     {
         return $this->belongsTo(User::class, 'farmer_id');
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function commodity()

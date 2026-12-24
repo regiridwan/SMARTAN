@@ -9,6 +9,9 @@ class ShipmentLog extends Model
     protected $fillable = [
         'shipment_id',
         'status',
+        'status_from',
+        'status_to',
+        'actor_id',
         'latitude',
         'longitude',
         'notes',

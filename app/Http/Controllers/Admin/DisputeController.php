@@ -22,8 +22,8 @@ class DisputeController extends Controller
      */
     public function index()
     {
-        $disputess = Dispute::with(['order.buyer.buyerProfile', 'order.items.harvestStock.farmer.userProfile', 'opener'])->latest()->get();
-        return view('admin.disputes.index', compact('disputess'));
+        $disputes = Dispute::with(['order.buyer.buyerProfile', 'order.items.harvestStock.farmer.farmerProfile', 'opener'])->latest()->get();
+        return view('admin.disputes.index', compact('disputes'));
     }
 
     /**

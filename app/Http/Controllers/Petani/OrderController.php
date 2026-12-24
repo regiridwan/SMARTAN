@@ -18,10 +18,11 @@ class OrderController extends Controller
 
     public function index()
     {
-        $farmerId = auth()->user()->farmerProfile?->id;
-        $orders = Order::whereHas('items.harvestStock', function ($q) use ($farmerId) {
-            $q->where('farmer_id', $farmerId);
-        })->with(['buyer.buyerProfile', 'items.harvestStock.commodity', 'shipment'])->latest()->get();
+        $user = auth()->user();
+        // harvest_stocks.farmer_id merujuk langsung ke users.id
+        $orders = Order::whereHas('items.harvestStock', function ($q) use ($user) {
+            $q->where('farmer_id', $user->id);
+        })->with(['buyer', 'items.harvestStock.commodity', 'shipment'])->latest()->get();
 
         return view('petani.orders.index', compact('orders'));
     }

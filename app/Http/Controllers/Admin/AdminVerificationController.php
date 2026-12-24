@@ -1,7 +1,8 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -24,7 +25,7 @@ class AdminVerificationController extends Controller
 
         $users = $query->latest()->paginate(15);
 
-        return view('admin.verifications.index', compact('users', 'status'));
+        return view('admin.verification.index', compact('users', 'status'));
     }
 
     /**

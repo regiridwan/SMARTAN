@@ -24,12 +24,12 @@ class OrderTransactionService
         $this->shrinkageService = $shrinkageService;
     }
 
-    public function checkout(string $buyerId, string $harvestStockId, float $qtyKg, float $shippingFee): Order
+    public function checkout(string $buyerId, string $harvestStockId, float $qtyKg, float $shippingFee, ?string $shippingAddress = null, ?string $notes = null): Order
     {
-        return DB::transaction(function () use ($buyerId, $harvestStockId, $qtyKg, $shippingFee) {
+        return DB::transaction(function () use ($buyerId, $harvestStockId, $qtyKg, $shippingFee, $shippingAddress, $notes) {
             $stock = HarvestStock::where('id', $harvestStockId)->lockForUpdate()->first();
-            if (!$stock || $stock->total_qty_kg < $qtyKg) {
-                throw ValidationException::withMessages(['qty_kg' => ['Stok tidak mencukupi.']]);
+            if (!$stock || $stock->available_qty_kg < $qtyKg || $stock->status !== 'available' || $stock->approval_status !== 'approved') {
+                throw ValidationException::withMessages(['qty_kg' => ['Stok tidak mencukupi atau belum disetujui Admin.']]);
             }
 
             $pricePerKg = $stock->priceTiers()->where('min_qty_kg', '<=', $qtyKg)->orderBy('min_qty_kg', 'desc')->value('price_per_kg')
@@ -38,7 +38,10 @@ class OrderTransactionService
             $goodsAmount = $qtyKg * $pricePerKg;
             $totalAmount = $goodsAmount + $shippingFee;
 
-            $stock->total_qty_kg -= $qtyKg;
+            $stock->available_qty_kg -= $qtyKg;
+            if ($stock->available_qty_kg <= 0) {
+                $stock->status = 'sold';
+            }
             $stock->save();
 
             $order = Order::create([
@@ -48,9 +51,12 @@ class OrderTransactionService
                 'escrow_amount' => $totalAmount,
                 'shipping_fee' => $shippingFee,
                 'status' => 'PENDING',
+                'shipping_address' => $shippingAddress ?? 'Alamat Pengepul',
+                'notes' => $notes,
             ]);
 
             OrderItem::create([
+                'id' => (string) Str::uuid(),
                 'order_id' => $order->id,
                 'harvest_stock_id' => $stock->id,
                 'qty_kg' => $qtyKg,
@@ -93,13 +99,19 @@ class OrderTransactionService
                 'status' => 'REQUESTED_PICKUP',
             ]);
 
+            $orderItem = $order->items()->first();
+            $orderItemId = $orderItem?->id;
+
             foreach ($bagsData as $i => $bagKg) {
+                $qrToken = 'BAG-' . strtoupper(Str::random(6)) . '-' . ($i + 1);
                 ShipmentBag::create([
                     'id' => (string) Str::uuid(),
                     'shipment_id' => $shipment->id,
-                    'qr_code' => 'BAG-' . strtoupper(Str::random(6)) . '-' . ($i + 1),
+                    'order_item_id' => $orderItemId,
+                    'qr_code_token' => $qrToken,
+                    'weight_estimated_kg' => $bagKg,
                     'weight_pickup_kg' => $bagKg,
-                    'condition' => 'GOOD',
+                    'status' => 'packed',
                 ]);
             }
 
@@ -107,9 +119,10 @@ class OrderTransactionService
             ShipmentLog::create([
                 'id' => (string) Str::uuid(),
                 'shipment_id' => $shipment->id,
-                'actor_id' => auth()->id(),
+                'status' => 'REQUESTED_PICKUP',
                 'status_from' => null,
                 'status_to' => 'REQUESTED_PICKUP',
+                'actor_id' => auth()->id(),
                 'notes' => 'Petani buat bagging & request pickup.',
             ]);
 
@@ -119,14 +132,23 @@ class OrderTransactionService
 
     public function assignDriver(Shipment $shipment, string $driverId): void
     {
-        $shipment->update(['driver_id' => $driverId, 'status' => 'ASSIGNED']);
-        ShipmentLog::create([
-            'id' => (string) Str::uuid(),
-            'shipment_id' => $shipment->id,
-            'actor_id' => $driverId,
-            'status_from' => 'REQUESTED_PICKUP',
-            'status_to' => 'ASSIGNED',
-            'notes' => 'Kurir ambil tugas penjemputan.',
-        ]);
+        DB::transaction(function () use ($shipment, $driverId) {
+            $shipment->update(['driver_id' => $driverId, 'status' => 'ASSIGNED']);
+            $shipment->order()->update(['status' => 'ASSIGNED']);
+
+            ShipmentLog::create([
+                'id' => (string) Str::uuid(),
+                'shipment_id' => $shipment->id,
+                'status' => 'ASSIGNED',
+                'status_from' => 'REQUESTED_PICKUP',
+                'status_to' => 'ASSIGNED',
+                'actor_id' => $driverId,
+                'notes' => 'Kurir mengambil tugas penjemputan (ASSIGNED).',
+            ]);
+        });
     }
 }
+
+
+
+

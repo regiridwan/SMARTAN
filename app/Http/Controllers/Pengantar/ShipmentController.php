@@ -8,6 +8,7 @@ use App\Models\ShipmentBag;
 use App\Models\ShipmentLog;
 use App\Services\OrderTransactionService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ShipmentController extends Controller
@@ -22,8 +23,8 @@ class ShipmentController extends Controller
     public function index()
     {
         $driverId = auth()->id();
-        $availableShipments = Shipment::where('status', 'REQUESTED_PICKUP')->with(['order.items.harvestStock.farmer.userProfile', 'bags'])->get();
-        $myShipments = Shipment::where('driver_id', $driverId)->with(['order.buyer.buyerProfile', 'bags', 'logs'])->latest()->get();
+        $availableShipments = Shipment::where('status', 'REQUESTED_PICKUP')->with(['order.items.harvestStock.farmer.farmerProfile', 'bags'])->get();
+        $myShipments = Shipment::where('driver_id', $driverId)->with(['order.buyer', 'bags', 'logs' => fn($q) => $q->latest()])->latest()->get();
 
         return view('pengantar.shipments.index', compact('availableShipments', 'myShipments'));
     }
@@ -50,24 +51,30 @@ class ShipmentController extends Controller
         $oldStatus = $shipment->status;
         $newStatus = $request->status;
 
-        if ($newStatus === 'LOADED' && $request->has('weights')) {
-            foreach ($request->weights as $bagId => $weight) {
-                ShipmentBag::where('id', $bagId)->update(['weight_pickup_kg' => $weight]);
+        DB::transaction(function () use ($request, $shipment, $oldStatus, $newStatus) {
+            if ($newStatus === 'LOADED' && $request->has('weights')) {
+                foreach ($request->weights as $bagId => $weight) {
+                    ShipmentBag::where('id', $bagId)->update(['weight_pickup_kg' => $weight]);
+                }
             }
-        }
 
-        $shipment->update(['status' => $newStatus]);
+            $shipment->update(['status' => $newStatus]);
+            $shipment->order()->update(['status' => $newStatus]);
 
-        ShipmentLog::create([
-            'id' => (string) Str::uuid(),
-            'shipment_id' => $shipment->id,
-            'actor_id' => auth()->id(),
-            'status_from' => $oldStatus,
-            'status_to' => $newStatus,
-            'notes' => $request->notes ?? 'Update status perjalanan ke ' . $newStatus,
-        ]);
+            ShipmentLog::create([
+                'id' => (string) Str::uuid(),
+                'shipment_id' => $shipment->id,
+                'status' => $newStatus,
+                'status_from' => $oldStatus,
+                'status_to' => $newStatus,
+                'actor_id' => auth()->id(),
+                'notes' => $request->notes ?? 'Pembaruan status perjalanan ke ' . $newStatus,
+            ]);
+        });
 
         return back()->with('success', 'Status pengiriman berhasil diperbarui ke ' . $newStatus);
     }
 }
+
+
 

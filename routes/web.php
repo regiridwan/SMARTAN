@@ -2,12 +2,13 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\AdminVerificationController;
+use App\Http\Controllers\Admin\AdminVerificationController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Petani\StockController as PetaniStockController;
 use App\Http\Controllers\Petani\OrderController as PetaniOrderController;
 use App\Http\Controllers\Pengantar\ShipmentController as PengantarShipmentController;
 use App\Http\Controllers\Pengepul\CatalogController as PengepulCatalogController;
+use App\Http\Controllers\Pengepul\OrderController as PengepulOrderController;
 use App\Http\Controllers\Pengepul\QcController as PengepulQcController;
 use App\Http\Controllers\Admin\DisputeController as AdminDisputeController;
 
@@ -67,9 +68,21 @@ Route::middleware('auth')->group(function () {
         Route::get('/verifikasi', [AdminVerificationController::class, 'index'])->name('verification.index');
         Route::post('/verifikasi/{user}/approve', [AdminVerificationController::class, 'approve'])->name('verification.approve');
         Route::post('/verifikasi/{user}/reject', [AdminVerificationController::class, 'reject'])->name('verification.reject');
+        Route::get('/stock-approvals', [\App\Http\Controllers\Admin\StockApprovalController::class, 'index'])->name('stock-approvals.index');
+        Route::patch('/stock-approvals/{stock}/approve', [\App\Http\Controllers\Admin\StockApprovalController::class, 'approve'])->name('stock-approvals.approve');
+        Route::patch('/stock-approvals/{stock}/reject', [\App\Http\Controllers\Admin\StockApprovalController::class, 'reject'])->name('stock-approvals.reject');
         Route::get('/disputes', [AdminDisputeController::class, 'index'])->name('disputes.index');
         Route::post('/disputes/{dispute}/resolve', [AdminDisputeController::class, 'resolve'])->name('disputes.resolve');
+        Route::get('/accommodations', [\App\Http\Controllers\Admin\AccommodationController::class, 'index'])->name('accommodations.index');
+        Route::post('/accommodations', [\App\Http\Controllers\Admin\AccommodationController::class, 'store'])->name('accommodations.store');
+        Route::put('/accommodations/{accommodation}', [\App\Http\Controllers\Admin\AccommodationController::class, 'update'])->name('accommodations.update');
+        Route::patch('/accommodations/{accommodation}/verify', [\App\Http\Controllers\Admin\AccommodationController::class, 'verify'])->name('accommodations.verify');
+        Route::delete('/accommodations/{accommodation}', [\App\Http\Controllers\Admin\AccommodationController::class, 'destroy'])->name('accommodations.destroy');
+        Route::get('/monitoring', [\App\Http\Controllers\Admin\MonitoringController::class, 'index'])->name('monitoring.index');
+        Route::get('/monitoring/{order}', [\App\Http\Controllers\Admin\MonitoringController::class, 'show'])->name('monitoring.show');
     });
+
+
 
     // Petani Routes (Verified Gate)
     Route::middleware(['verified.account'])->prefix('petani')->name('petani.')->group(function () {
@@ -94,7 +107,9 @@ Route::middleware('auth')->group(function () {
     Route::middleware(['verified.account'])->prefix('pengepul')->name('pengepul.')->group(function () {
         Route::get('/dashboard', fn() => view('dashboard', ['role' => 'pengepul']))->name('dashboard');
         Route::get('/catalog', [PengepulCatalogController::class, 'index'])->name('catalog.index');
-        Route::post('/catalog/checkout', [PengepulCatalogController::class, 'checkout'])->name('catalog.checkout');
+        Route::post('/shipping/estimate', [PengepulCatalogController::class, 'estimateShipping'])->name('shipping.estimate');
+        Route::post('/catalog/{stock}/order', [PengepulCatalogController::class, 'storeOrder'])->name('catalog.order');
+        Route::get('/orders', [PengepulOrderController::class, 'index'])->name('orders.index');
         Route::get('/qc', [PengepulQcController::class, 'index'])->name('qc.index');
         Route::post('/qc/{order}', [PengepulQcController::class, 'store'])->name('qc.store');
     });

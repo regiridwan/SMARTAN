@@ -69,6 +69,9 @@ class User extends Authenticatable
             'is_active' => 'boolean',
         ];
     }
+
+    public function farmerProfile()
+    {
+        return $this->hasOne(FarmerProfile::class, 'user_id', 'id');
+    }
 }
-
-
